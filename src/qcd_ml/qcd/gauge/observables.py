@@ -39,15 +39,29 @@ def plaquette_field(U: torch.Tensor, _gpt_compat: bool = False) -> torch.Tensor:
     else:
         return plaquette_field
 
-def topological_charge_density_clover(U: torch.Tensor, _gpt_compat: bool = False) -> torch.Tensor:
+def _traceless_projection(M: torch.Tensor) -> torch.Tensor:
+    """Subtract the color trace from a matrix-valued field."""
+    Nc = M.shape[-1]
+    trace = M.diagonal(dim1=-2, dim2=-1).sum(dim=-1)
+    identity = torch.eye(Nc, dtype=M.dtype, device=M.device)
+    return M - trace[..., None, None] / Nc * identity
+
+def topological_charge_density_clover(U: torch.Tensor, _gpt_compat: bool = False, _traceless: bool = False) -> torch.Tensor:
     """
     The topological charge density field :math:`q(n)` [1]_ [2]_ using the clover
     field strength [3]_.
+
+    If ``_gpt_compat=True``, the field is rescaled to match gpt's conventions.
+    If ``_traceless=True``, the color trace is subtracted from each clover field-strength tensor before computing the topological charge density.
 
     .. [1]: 10.1007/BF02029132
     .. [2]: 10.1007/978-3-642-01850-3
     .. [3]: 10.1016/0550-3213(85)90002-1
     """
+    if _gpt_compat is True and _traceless is True:
+        raise ValueError(
+            f"_gpt_compat=True requires _traceless=False, got _gpt_compat={_gpt_compat} and _traceless={_traceless}."
+        )
     Hp = lambda mu, lst: lst + [(mu, 1)]
     Hm = lambda mu, lst: lst + [(mu, -1)]
 
@@ -61,6 +75,8 @@ def topological_charge_density_clover(U: torch.Tensor, _gpt_compat: bool = False
     clover_terms = [[[PathBuffer(U, pi).gauge_transport_matrix for pi in pnu] for pnu in pmu] for pmu in clover_paths]
     Qmunu = [[sum(pnu) / 4 for pnu in pmu] for pmu in clover_terms]
     Fmunu = [[Qmunu[mu][nu] - Qmunu[nu][mu] for nu in range(4)] for mu in range(4)]
+    if _traceless is True:
+        Fmunu = [[_traceless_projection(F) for F in row] for row in Fmunu]
 
     identity = torch.zeros_like(Fmunu[0][0])
     identity[:,:,:,:] = torch.eye(3,3, dtype=torch.cdouble)
@@ -75,7 +91,7 @@ def topological_charge_density_clover(U: torch.Tensor, _gpt_compat: bool = False
         rescale = 16.0 / (32.0 * torch.pi**2) * (0.125**2.0) * _mul(U.shape[1:5])
     return q_field * rescale
 
-def topological_charge_density_plaquette(U: torch.Tensor) -> torch.Tensor:
+def topological_charge_density_plaquette(U: torch.Tensor, _traceless: bool = False) -> torch.Tensor:
     r"""
     The topological charge density field :math:`q(n)` using the plaquette field
     strength.
@@ -83,6 +99,8 @@ def topological_charge_density_plaquette(U: torch.Tensor) -> torch.Tensor:
     .. math::
 
         q(n) = \frac{1}{32\pi^2} \epsilon_{\mu\nu\rho\sigma} \mbox{Tr}\left(\frac{U_{\mu\nu}(x) - U_{\mu\nu}^\dagger(x)}{2i}\frac{U_{\rho\sigma}(x) - U_{\rho\sigma}^\dagger(x)}{2i}\right)
+
+    If ``_traceless=True``, the color trace is subtracted from each plaquette field-strength tensor before computing the topological charge density.
 
     See 10.1103/PhysRevLett.128.032003.
     """
@@ -103,6 +121,9 @@ def topological_charge_density_plaquette(U: torch.Tensor) -> torch.Tensor:
     for (mu,nu,rho,sigma), sgn in levi_civita_index_and_sign_iterator(4):
         term_a = (untraced_plaquettes[mu][nu] - untraced_plaquettes[mu][nu].adjoint()) / (2j)
         term_b = (untraced_plaquettes[rho][sigma] - untraced_plaquettes[rho][sigma].adjoint()) / (2j)
+        if _traceless is True:
+            term_a = _traceless_projection(term_a)
+            term_b = _traceless_projection(term_b)
         q_field += sgn * torch.einsum("abcdii->abcd", SU3_group_compose(term_a, term_b))
 
     return q_field / 32 / torch.pi**2
