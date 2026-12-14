@@ -30,9 +30,15 @@ class dirac_wilson:
 
     The Wilson Dirac operator is the discretized version of the Dirac operator
     in lattice QCD, including a Wilson term to remove fermion doubling.
+
+    ``boundary_phases`` is a list of 4 elements, each being either 1 or -1.
+    It is used to set the boundary phases of the fermion fields. Usually,
+    fermions are anti-periodic in the time direction, and periodic in the spatial
+    directions, which gives [1, 1, 1, -1] for (x, y, z, t). The default is
+    [1, 1, 1, 1], which corresponds to periodic boundary conditions in all directions.
     """
 
-    def __init__(self, U: torch.Tensor, mass_parameter: float, dag: bool = False) -> None:
+    def __init__(self, U: torch.Tensor, mass_parameter: float, dag: bool = False, boundary_phases: List[int] = [1, 1, 1, 1]) -> None:
         """Initialize the Wilson Dirac operator.
         """
         self.U = U
@@ -40,6 +46,12 @@ class dirac_wilson:
 
         # copy gamma to local device.
         self.gamma = torch.stack(gamma).to(U.device)
+
+        self.boundary_phases = boundary_phases
+        # every hop across the boundary in direction mu uses the link U_mu at x_mu = L_mu - 1
+        self.U_with_boundary_phases = U.clone()
+        for mu in range(4):
+            self.U_with_boundary_phases[mu].select(mu, -1).mul_(boundary_phases[mu])
 
         self.dag = dag
 
@@ -53,8 +65,8 @@ class dirac_wilson:
         sign = 1 if not self.dag else -1
         result = (4 + self.mass_parameter) * v
         for mu in range(4):
-            hopped_pos = v_hop(self.U, mu, 1, v)
-            hopped_neg = v_hop(self.U, mu, -1, v)
+            hopped_pos = v_hop(self.U_with_boundary_phases, mu, 1, v)
+            hopped_neg = v_hop(self.U_with_boundary_phases, mu, -1, v)
 
             result -= (hopped_pos + hopped_neg) / 2
             result += sign * (
@@ -79,7 +91,7 @@ class dirac_wilson:
         Computes the contribution from hopping in the positive mu direction.
         """
         sign = 1 if not self.dag else -1
-        hopped = v_hop(self.U, mu, 1, v)
+        hopped = v_hop(self.U_with_boundary_phases, mu, 1, v)
         result = -hopped / 2 - sign * (
             v_spin_const_transform(self.gamma[mu], hopped) / 2
         )
@@ -92,7 +104,7 @@ class dirac_wilson:
         Computes the contribution from hopping in the negative mu direction.
         """
         sign = 1 if not self.dag else -1
-        hopped = v_hop(self.U, mu, -1, v)
+        hopped = v_hop(self.U_with_boundary_phases, mu, -1, v)
         result = -hopped / 2 + sign * (
             v_spin_const_transform(self.gamma[mu], hopped) / 2
         )
@@ -104,9 +116,15 @@ class dirac_wilson_clover:
 
     The clover-improved Wilson Dirac operator adds a clover term to
     improve the action and reduce O(a) errors. See arXiv:2302.05419.
+
+    ``boundary_phases`` is a list of 4 elements, each being either 1 or -1.
+    It is used to set the boundary phases of the fermion fields. Usually,
+    fermions are anti-periodic in the time direction, and periodic in the spatial
+    directions, which gives [1, 1, 1, -1] for (x, y, z, t). The default is
+    [1, 1, 1, 1], which corresponds to periodic boundary conditions in all directions.
     """
 
-    def __init__(self, U: torch.Tensor, mass_parameter: float, csw: float, dag: bool = False) -> None:
+    def __init__(self, U: torch.Tensor, mass_parameter: float, csw: float, dag: bool = False, boundary_phases: List[int] = [1, 1, 1, 1]) -> None:
         """Initialize the clover-improved Wilson Dirac operator.
         """
         self.U = U
@@ -115,6 +133,12 @@ class dirac_wilson_clover:
 
         # copy both gamma and sigma to local device.
         self.gamma = torch.stack(gamma).to(U.device)
+
+        self.boundary_phases = boundary_phases
+        # every hop across the boundary in direction mu uses the link U_mu at x_mu = L_mu - 1
+        self.U_with_boundary_phases = U.clone()
+        for mu in range(4):
+            self.U_with_boundary_phases[mu].select(mu, -1).mul_(boundary_phases[mu])
 
         self.sigmamunu = torch.stack(
             [
@@ -168,8 +192,8 @@ class dirac_wilson_clover:
         sign = 1 if not self.dag else -1
         result = (4 + self.mass_parameter) * v
         for mu in range(4):
-            hopped_pos = v_hop(self.U, mu, 1, v)
-            hopped_neg = v_hop(self.U, mu, -1, v)
+            hopped_pos = v_hop(self.U_with_boundary_phases, mu, 1, v)
+            hopped_neg = v_hop(self.U_with_boundary_phases, mu, -1, v)
 
             result -= (hopped_pos + hopped_neg) / 2
             result += sign * (
@@ -210,7 +234,7 @@ class dirac_wilson_clover:
         Computes the contribution from hopping in the positive mu direction.
         """
         sign = 1 if not self.dag else -1
-        hopped = v_hop(self.U, mu, 1, v)
+        hopped = v_hop(self.U_with_boundary_phases, mu, 1, v)
         result = -hopped / 2 - sign * (
             v_spin_const_transform(self.gamma[mu], hopped) / 2
         )
@@ -223,7 +247,7 @@ class dirac_wilson_clover:
         Computes the contribution from hopping in the negative mu direction.
         """
         sign = 1 if not self.dag else -1
-        hopped = v_hop(self.U, mu, -1, v)
+        hopped = v_hop(self.U_with_boundary_phases, mu, -1, v)
         result = -hopped / 2 + sign * (
             v_spin_const_transform(self.gamma[mu], hopped) / 2
         )
